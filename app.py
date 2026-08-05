@@ -74,9 +74,9 @@ if archivo_subido is not None:
             df['Origen'] = df['Ruta_limpia'].apply(lambda x: buscar_origen_destino(x)['ORIGEN'])
             df['Destino'] = df['Ruta_limpia'].apply(lambda x: buscar_origen_destino(x)['DESTINO'])
 
-            # Averiguar el día de la semana
+            # Averiguar el día de la semana (Corrección para aceptar guiones o barras automáticamente)
             dias_semana = {0: 'LUNES', 1: 'MARTES', 2: 'MIÉRCOLES', 3: 'JUEVES', 4: 'VIERNES', 5: 'SÁBADO', 6: 'DOMINGO'}
-            df['Fecha_dt'] = pd.to_datetime(df['Fecha salida'], format='%d/%m/%Y', errors='coerce')
+            df['Fecha_dt'] = pd.to_datetime(df['Fecha salida'], dayfirst=True, errors='coerce')
             df['DIA'] = df['Fecha_dt'].dt.dayofweek.map(dias_semana)
 
             # Calcular porcentaje de ocupación (Cantidad / Capacidad)
