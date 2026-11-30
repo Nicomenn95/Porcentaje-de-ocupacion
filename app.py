@@ -1,7 +1,6 @@
 import streamlit as st
 import pandas as pd
 import io
-import re
 from openpyxl.styles import PatternFill, Font
 
 # --- CONFIGURACIÓN VISUAL ---
@@ -38,10 +37,14 @@ RUTAS_ORIGEN_DESTINO = {
     '014 CAUQUENES - TALCA': {'ORIGEN': 'CAUQUENES', 'DESTINO': 'TALCA'},
     '015 TAL-STGO EXPRESO': {'ORIGEN': 'TALCA', 'DESTINO': 'SANTIAGO'},
     '016 STGO - TALCA EXPRESO': {'ORIGEN': 'SANTIAGO', 'DESTINO': 'TALCA'},
+    '017 TALCA CONCEPCION DIRECTO': {'ORIGEN': 'TALCA', 'DESTINO': 'CONCEPCION'},
+    'CONCEPCION - CHILLAN': {'ORIGEN': 'CONCEPCION', 'DESTINO': 'CHILLAN'},
+    'TALCA BICENTENARIO': {'ORIGEN': 'TALCA', 'DESTINO': 'BICENTENARIO'},
     'TALCA BUIN ZOO': {'ORIGEN': 'TALCA', 'DESTINO': 'BUIN ZOO'},
     'TALCA MONUMENTAL': {'ORIGEN': 'TALCA', 'DESTINO': 'MONUMENTAL'},
     'TALCA MOVISTAR': {'ORIGEN': 'TALCA', 'DESTINO': 'MOVISTAR'},
-    'TALCA NACIONAL': {'ORIGEN': 'TALCA', 'DESTINO': 'NACIONAL'}
+    'TALCA NACIONAL': {'ORIGEN': 'TALCA', 'DESTINO': 'NACIONAL'},
+    'TALCA SANTANDER': {'ORIGEN': 'TALCA', 'DESTINO': 'SANTANDER'}
 }
 
 # Buscador inteligente de rutas
@@ -55,18 +58,24 @@ def buscar_origen_destino(ruta_limpia):
 
 # --- INTERFAZ WEB ---
 st.title("🚍 Generador: Porcentaje de Ocupación")
-st.markdown("Sube tu **Reporte de Tripulación** del día y descarga el consolidado al instante.")
+st.markdown("Sube tu **Reporte de Comisiones (por Tripulación o por Bus)** y descarga el consolidado al instante.")
 
 archivo_subido = st.file_uploader("Arrastra tu Excel aquí", type=["xlsx", "xls"])
 
 if archivo_subido is not None:
     with st.spinner("Procesando datos y calculando porcentajes..."):
         try:
-            # 1. Leer el archivo saltando la primera fila
-            df = pd.read_excel(archivo_subido, sheet_name='Reporte de Comisiones por tripu', skiprows=1)
+            # 1. Leer automáticamente la primera pestaña (sheet_name=0) saltando la fila de título
+            df = pd.read_excel(archivo_subido, sheet_name=0, skiprows=1)
 
-            # 2. Limpieza de datos clave
-            df['Bus (Patente)'] = df['Bus (Patente)'].astype(str).str.replace(r'\.0$', '', regex=True).str.strip()
+            # 2. Limpieza de datos clave (manejando celdas vacías antes de convertir a texto)
+            df['Bus (Patente)'] = (
+                df['Bus (Patente)']
+                .fillna('Sin asignar')
+                .astype(str)
+                .str.replace(r'\.0$', '', regex=True)
+                .str.strip()
+            )
             df['Ruta_limpia'] = df['Ruta'].astype(str).str.replace(r'\s*\([^)]*\)', '', regex=True).str.strip()
 
             # 3. Mapeo de información base
@@ -74,14 +83,15 @@ if archivo_subido is not None:
             df['Origen'] = df['Ruta_limpia'].apply(lambda x: buscar_origen_destino(x)['ORIGEN'])
             df['Destino'] = df['Ruta_limpia'].apply(lambda x: buscar_origen_destino(x)['DESTINO'])
 
-            # Averiguar el día de la semana (Corrección para aceptar guiones o barras automáticamente)
+            # Averiguar el día de la semana
             dias_semana = {0: 'LUNES', 1: 'MARTES', 2: 'MIÉRCOLES', 3: 'JUEVES', 4: 'VIERNES', 5: 'SÁBADO', 6: 'DOMINGO'}
             df['Fecha_dt'] = pd.to_datetime(df['Fecha salida'], dayfirst=True, errors='coerce')
             df['DIA'] = df['Fecha_dt'].dt.dayofweek.map(dias_semana)
 
             # Calcular porcentaje de ocupación (Cantidad / Capacidad)
             df['Capacidad_numerica'] = pd.to_numeric(df['Capacidad'], errors='coerce')
-            df['% Ocupación'] = df['Cantidad de pasajeros transportados'] / df['Capacidad_numerica']
+            df['Cantidad_numerica'] = pd.to_numeric(df['Cantidad de pasajeros transportados'], errors='coerce')
+            df['% Ocupación'] = df['Cantidad_numerica'] / df['Capacidad_numerica']
 
             # 4. Construir la hoja final ordenada
             df_final = pd.DataFrame({
@@ -102,7 +112,6 @@ if archivo_subido is not None:
             # 5. Escribir y darle estilo al Excel
             output = io.BytesIO()
             with pd.ExcelWriter(output, engine='openpyxl') as writer:
-                # Renombramos la hoja según lo solicitado
                 df_final.to_excel(writer, sheet_name='Porcentaje de ocupacion', index=False)
                 
                 worksheet = writer.sheets['Porcentaje de ocupacion']
@@ -137,10 +146,9 @@ if archivo_subido is not None:
             st.success("✅ ¡Reporte generado con éxito!")
             
             st.write("👀 **Vista previa (Porcentaje de ocupacion):**")
-            # Mostramos un DataFrame formateado solo para la vista en la página web
             df_mostrar = df_final.copy()
             df_mostrar['% Ocupación'] = df_mostrar['% Ocupación'].apply(lambda x: f"{x*100:.1f}%" if pd.notnull(x) else "")
-            st.dataframe(df_mostrar.head(10))
+            st.dataframe(df_mostrar.head(10), use_container_width=True)
             
             st.download_button(
                 label="📥 Descargar Reporte (Excel)",
